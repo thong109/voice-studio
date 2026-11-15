@@ -1,0 +1,14 @@
+.venv/
+data/
+__pycache__/
+*.pyc
+*.log
+.env
+.env.*
+models/
+.cache/
+*.mp4
+*.mov
+*.mp3
+*.wav
+*.zip
