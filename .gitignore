@@ -12,3 +12,5 @@ models/
 *.mp3
 *.wav
 *.zip
+
+!.env.example

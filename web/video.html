@@ -1,0 +1,31 @@
+<!doctype h
+tml>
+<html lang="vi">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Từ voice thành video · Voice Studio</title><link rel="stylesheet" href="/video.css?v=11"></head>
+<body><aside class="side-nav"><div class="side-brand">VOICE<span>STUDIO</span></div><nav><a class="side-link" href="/">Voice</a><a class="side-link active" href="/video">Video</a><a class="side-link" href="/settings">Settings</a><a class="side-link" href="/story">Biên tập truyện</a></nav><div class="side-foot">Local studio</div></aside><main class="with-sidebar">
+  <nav><a href="/">← Voice Studio</a><span>VOICE → VIDEO · HYPERFRAMES</span></nav>
+  <header><small>VOICE STUDIO / VIDEO LAB</small><h1>Giọng nói của bạn,<br><em>thành một thước phim.</em></h1><p>Chọn voice để tự nhận diện lời thoại, chia cảnh và tạo minh họa phù hợp. Không cần dán lời hay phân cảnh thủ công.</p></header>
+  <div class="video-columns">
+    <div class="video-column-left">
+
+    <section class="card"><h2><b>01</b> Âm thanh & nội dung</h2>
+      <label>File voice<input id="audioFile" type="file" accept="audio/*"><span id="audioName" class="sub">Chọn WAV vừa tạo ở trang Voice Studio</span></label>
+      <audio id="audioPreview" controls hidden></audio>
+      <p class="sub">Lời thoại và cảnh minh họa sẽ được nhận diện, tạo tự động từ file voice.</p>
+      <div class="row"><label>Khung hình<select id="ratio"><option value="16:9">Ngang · 16:9</option><option value="9:16">Dọc · 9:16</option><option value="1:1">Vuông · 1:1</option></select></label><label>Phong cách<select id="theme"><option value="cinematic">Điện ảnh</option><option value="minimal">Tối giản</option><option value="warm">Ấm áp</option></select></label></div>
+      <label>Ảnh nền (tùy chọn)<input id="images" type="file" accept="image/*" multiple><span class="sub">Ảnh được dùng lần lượt theo từng cảnh; bỏ trống để dùng nền đồ họa.</span></label>
+    </section>
+
+
+    <section class="card"><div class="section-heading"><h2><b>02</b> Video tự phân cảnh</h2><button id="resetVideo" class="reset-button" type="button" title="Xóa lựa chọn và bắt đầu lại">Reset</button></div><p id="sceneSummary" class="sub">Chọn file voice để hệ thống tự nghe, chia cảnh và tạo hình minh họa.</p><div id="scenes" class="scenes"></div><button id="render">Tạo video MP4 ↗</button><p id="message" role="status" class="sub">Chọn file voice để bắt đầu phân tích tự động.</p><div id="result" hidden><video id="videoPreview" controls></video><a id="download" download="voice-studio.mp4">Tải video MP4</a></div>
+    </section>
+    </div>
+    <div class="video-column-right">
+
+      <section class="share-box"><h2><b>04</b> Liên kết & đăng video</h2><p id="socialStatus" class="sub">Đang kiểm tra kết nối…</p><div class="social-connect"><button id="connectFacebook" class="secondary">Liên kết Facebook</button><button id="connectTikTok" class="secondary">Liên kết TikTok</button></div><div class="social-connect unlink-row"><button id="disconnectFacebook" class="quiet" hidden>Ngắt Facebook</button><button id="disconnectTikTok" class="quiet" hidden>Ngắt TikTok</button></div><div class="social-settings"><p class="sub">Cần tạo ứng dụng developer ở Meta và TikTok, rồi thêm khóa riêng tư vào tại trang <a href="/settings">Settings</a>.</p><label>Trang Facebook<select id="facebookPage"><option value="">Chưa liên kết trang</option></select></label><label>Caption<textarea id="postCaption" maxlength="2200" placeholder="Viết caption và hashtag…"></textarea></label><label>Quyền riêng tư TikTok<select id="tiktokPrivacy"><option value="">Kết nối TikTok trước</option></select></label><label class="check"><input id="postConsent" type="checkbox">Tôi đồng ý gửi video này lên tài khoản đã chọn.</label><div class="social-connect"><button id="publishFacebook" disabled>Đăng Facebook Reel</button><button id="publishTikTok" disabled>Đăng TikTok</button></div><p id="publishStatus" class="sub" role="status"></p></div></section>
+    </div>
+  </div>
+    </div>
+  </div>
+  <aside><strong>HyperFrames chạy như thế nào?</strong><p>Trang này tạo project HTML/CSS cho từng cảnh, đặt voice và hình ảnh vào timeline rồi tự nhận diện tiếng Việt bằng Whisper, chia cảnh theo nội dung và vẽ minh họa tự động. Cần Node.js 22+, FFmpeg và mạng lần đầu để tải model Whisper (khoảng 500 MB) và HyperFrames.</p><p id="cliStatus">Đang kiểm tra HyperFrames…</p></aside>
+</main><script src="/video.js?v=7"></script></body></html>
