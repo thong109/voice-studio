@@ -45,6 +45,25 @@ def social_accounts():
 def save_social_accounts(accounts):
     SOCIAL_FILE.write_text(json.dumps(accounts,ensure_ascii=False,indent=2),encoding='utf-8')
 
+def saved_stories():
+    path = DATA / 'stories.json'
+    try: stories = json.loads(path.read_text(encoding='utf-8'))
+    except (OSError, ValueError): stories = []
+    return stories if isinstance(stories, list) else []
+
+def write_saved_stories(stories):
+    (DATA / 'stories.json').write_text(json.dumps(stories,ensure_ascii=False,indent=2),encoding='utf-8')
+
+def saved_audio():
+    files = []
+    for path in DATA.glob('[0-9a-f]' * 32 + '.wav'):
+        try:
+            try: name=json.loads((DATA/(path.stem+'.json')).read_text(encoding='utf-8')).get('name') or path.stem
+            except (OSError,ValueError): name=path.stem
+            files.append({'id':path.stem,'name':name,'size':path.stat().st_size,'updated_at':path.stat().st_mtime,'url':'/audio/'+path.name})
+        except OSError: pass
+    return sorted(files,key=lambda item:item['updated_at'],reverse=True)
+
 def http_json(url, method='GET', data=None, headers=None, timeout=60):
     headers=dict(headers or {})
     if data is None: payload=None
@@ -260,7 +279,7 @@ def caption_cues(text, start, end, max_chars=34):
         cues.append({'start':cursor,'end':max(cursor+.15,cue_end),'text':line});cursor=cue_end
     return cues
 
-def generate(task_id, voice_id, text, style='natural'):
+def generate(task_id, voice_id, text, style='natural', audio_name=''):
     global TTS
     try:
         with LOCK:
@@ -283,18 +302,21 @@ def generate(task_id, voice_id, text, style='natural'):
                     audio = TTS.infer(part, ref_audio=str(sample), denoise=False)
                     temp = cache / f'{i:05d}.tmp.wav'
                     TTS.save(audio, str(temp))
+                    ffmpeg = shutil.which('ffmpeg')
+                    if not ffmpeg: raise ValueError('FFmpeg is required to convert generated audio to 16-bit PCM WAV.')
+                    normalized = cache / f'{i:05d}.normalized.wav'
+                    command = [ffmpeg,'-v','error','-nostdin','-y','-i',str(temp)]
                     if preset['speed'] != 1:
-                        ffmpeg = shutil.which('ffmpeg')
-                        if not ffmpeg: raise ValueError('Cần FFmpeg để điều chỉnh nhịp kể.')
-                        adjusted = cache / f'{i:05d}.adjusted.wav'
-                        subprocess.run([ffmpeg,'-v','error','-nostdin','-y','-i',str(temp),'-af',f"atempo={preset['speed']}",'-c:a','pcm_s16le',str(adjusted)],check=True,capture_output=True,timeout=120,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
-                        adjusted.replace(path); temp.unlink(missing_ok=True)
-                    else: temp.replace(path)
+                        command.extend(['-af',f"atempo={preset['speed']}"])
+                    command.extend(['-c:a','pcm_s16le',str(normalized)])
+                    subprocess.run(command,check=True,capture_output=True,timeout=120,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
+                    normalized.replace(path); temp.unlink(missing_ok=True)
                 trim_wav_edges(path)
                 paths.append(path)
                 TASKS[task_id].update(progress=int(95*(i+1)/len(parts)),done=i+1)
             TASKS[task_id] = {'status':'running','progress':95,'done':len(parts),'total':len(parts),'message':'Đang ghép các đoạn thành file WAV…'}
             join_wavs(paths, DATA / (task_id + '.wav'), preset['pause'])
+            (DATA/(task_id+'.json')).write_text(json.dumps({'name':audio_name or 'Voice '+task_id[:8]},ensure_ascii=False),encoding='utf-8')
         TASKS[task_id] = {'status': 'complete', 'progress':100,'done':len(parts),'total':len(parts),'message':'Đã hoàn tất âm thanh.', 'url': '/audio/' + task_id + '.wav'}
     except Exception as e:
         TASKS[task_id] = {**TASKS.get(task_id,{}), 'status': 'failed', 'message': str(e)}
@@ -365,6 +387,8 @@ class Handler(BaseHTTPRequestHandler):
             if path == '/api/voices':
                 return self.reply([json.loads(p.read_text(encoding='utf-8')) for p in DATA.glob('*/voice.json')])
             if path == '/api/styles': return self.reply(STYLES)
+            if path == '/api/stories': return self.reply(saved_stories())
+            if path == '/api/audio': return self.reply(saved_audio())
             if path == '/api/hyperframes':
                 node=subprocess.run(['node','--version'],capture_output=True,text=True,timeout=5,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
                 version=re.search(r'(\d+)',node.stdout)
@@ -378,10 +402,16 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_response(200); self.send_header('Content-Type','video/mp4'); self.send_header('Content-Length',str(output.stat().st_size)); self.send_header('Cache-Control','no-store'); self.end_headers()
                 with output.open('rb') as f: shutil.copyfileobj(f,self.wfile,256*1024)
                 return
+            if re.fullmatch(r'/compressed/[a-f0-9]{32}\.mp3', path):
+                output = DATA / 'compressed' / path.split('/')[-1]
+                if not output.is_file(): return self.reply({'error':'Không tìm thấy file nén.'},404)
+                self.send_response(200); self.send_header('Content-Type','audio/mpeg'); self.send_header('Content-Length',str(output.stat().st_size)); self.send_header('Content-Disposition',f'inline; filename="{output.name}"'); self.end_headers()
+                with output.open('rb') as f: shutil.copyfileobj(f,self.wfile,256*1024)
+                return
             if path.startswith('/api/tasks/'):
                 return self.reply(TASKS.get(path.split('/')[-1], {'status': 'failed', 'message': 'Không tìm thấy tác vụ.'}))
-            if path in ['/', '/voice.js', '/voice.css', '/video', '/video.js', '/video.css', '/social-setup', '/settings', '/settings.js', '/story', '/story.js']:
-                aliases = {'/video':'video.html','/social-setup':'social-setup.html','/settings':'settings.html','/story':'story.html'}
+            if path in ['/', '/voice.js', '/voice.css', '/video', '/video.js', '/video.css', '/social-setup', '/settings', '/settings.js', '/story', '/story.js', '/compress', '/compress.js']:
+                aliases = {'/video':'video.html','/social-setup':'social-setup.html','/settings':'settings.html','/story':'story.html','/compress':'compress.html'}
                 filename = aliases.get(path, 'voice.html' if path == '/' else path[1:])
                 p = ROOT / 'web' / filename
                 mime = {'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8'}[p.suffix]
@@ -408,6 +438,28 @@ class Handler(BaseHTTPRequestHandler):
             if self.headers.get('X-Studio') != '1' or self.headers.get('Origin') not in (None, f'http://localhost:{self.server.server_port}', f'http://127.0.0.1:{self.server.server_port}'):
                 raise ValueError('Chỉ chấp nhận yêu cầu từ trang cục bộ.')
             path = urlsplit(self.path).path
+            if path == '/api/compress':
+                if not 1 <= n <= 500*1024*1024: raise ValueError('Chọn file audio tối đa 500 MB.')
+                if not self.headers.get('Content-Type','').startswith(('audio/','application/octet-stream')): raise ValueError('Hãy gửi file âm thanh.')
+                query=parse_qs(urlsplit(self.path).query); bitrate=query.get('bitrate',['96'])[0]
+                if bitrate not in ('64','96','128','192'): raise ValueError('Chọn bitrate từ 64 đến 192 kbps.')
+                ffmpeg=shutil.which('ffmpeg')
+                if not ffmpeg: raise ValueError('Chưa cài FFmpeg.')
+                temp=DATA/(uuid.uuid4().hex+'.compress-input'); received=0
+                target_dir=DATA/'compressed'; target_dir.mkdir(exist_ok=True); output=target_dir/(uuid.uuid4().hex+'.mp3')
+                try:
+                    with temp.open('wb') as f:
+                        left=n
+                        while left:
+                            chunk=self.rfile.read(min(left,1024*1024))
+                            if not chunk: raise ValueError('Tải file bị gián đoạn.')
+                            f.write(chunk); received+=len(chunk); left-=len(chunk)
+                    result=subprocess.run([ffmpeg,'-v','error','-nostdin','-y','-i',str(temp),'-vn','-codec:a','libmp3lame','-b:a',bitrate+'k',str(output)],capture_output=True,text=True,timeout=1800,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
+                    if result.returncode: raise ValueError('Không nén được file audio: '+(result.stderr or 'Định dạng không được hỗ trợ.')[-500:])
+                    return self.reply({'url':'/compressed/'+output.name,'original_size':n,'compressed_size':output.stat().st_size},201)
+                except Exception:
+                    output.unlink(missing_ok=True); raise
+                finally: temp.unlink(missing_ok=True)
             if path == '/api/analyze-audio':
                 content_type=self.headers.get('Content-Type','')
                 match=re.search(r'boundary=(?:"([^"]+)"|([^;]+))',content_type)
@@ -603,12 +655,32 @@ class Handler(BaseHTTPRequestHandler):
             if path == '/api/speech':
                 folder(d['voice']); text = d.get('text','').strip()
                 style = d.get('style', 'natural')
+                audio_name = str(d.get('name','')).strip()[:120]
                 if style not in STYLES: raise ValueError('Phong cách kể không hợp lệ.')
                 if not 1 <= len(text) <= 200000: raise ValueError('Nhập từ 1 đến 200.000 ký tự.')
+                if not audio_name: raise ValueError('Dat ten cho file am thanh truoc khi tao.')
                 if any(t['status'] in ['queued','running'] for t in TASKS.values()): raise ValueError('Đang tạo giọng, vui lòng chờ tác vụ hiện tại.')
                 tid = uuid.uuid4().hex; TASKS[tid] = {'status':'queued','progress':0,'done':0,'total':len(split_text(text))}
-                threading.Thread(target=generate,args=(tid,d['voice'],text,style),daemon=True).start()
+                threading.Thread(target=generate,args=(tid,d['voice'],text,style,audio_name),daemon=True).start()
                 return self.reply({'id':tid},202)
+            if path == '/api/stories':
+                title = str(d.get('title','')).strip()[:120]
+                story_text = str(d.get('text','')).strip()
+                if not title or not 1 <= len(story_text) <= 200000: raise ValueError('Nhập tên truyện và nội dung từ 1 đến 200.000 ký tự.')
+                stories = saved_stories(); story = {'id':uuid.uuid4().hex,'title':title,'text':story_text,'updated_at':time.time()}
+                stories.insert(0,story); write_saved_stories(stories[:500])
+                return self.reply(story,201)
+            if path == '/api/stories/delete':
+                story_id = str(d.get('id',''))
+                stories = saved_stories(); kept = [story for story in stories if story.get('id') != story_id]
+                if len(kept) == len(stories): raise ValueError('Không tìm thấy truyện đã lưu.')
+                write_saved_stories(kept); return self.reply({'deleted':True})
+            if path == '/api/audio/delete':
+                audio_id = str(d.get('id',''))
+                if not re.fullmatch('[a-f0-9]{32}',audio_id): raise ValueError('Mã âm thanh không hợp lệ.')
+                audio = DATA / (audio_id + '.wav')
+                if not audio.is_file(): raise ValueError('Không tìm thấy file âm thanh đã lưu.')
+                audio.unlink(); (DATA/(audio_id+'.json')).unlink(missing_ok=True); return self.reply({'deleted':True})
             if path == '/api/rename':
                 p = folder(d['voice']); name = str(d.get('name','')).strip()[:80]
                 if not name: raise ValueError('Tên giọng không được trống.')
