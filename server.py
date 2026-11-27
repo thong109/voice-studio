@@ -21,6 +21,9 @@ STYLES = {
     'horror': {'name':'Truyện ma', 'speed':0.88, 'pause':0.0},
     'novel': {'name':'Tiểu thuyết', 'speed':0.96, 'pause':0.4},
     'intimate': {'name':'Tâm sự', 'speed':0.91, 'pause':0.6},
+    'audiobook': {'name':'S\u00e1ch n\u00f3i', 'speed':0.93, 'pause':0.32, 'chunk_chars':520, 'sentences_per_chunk':2},
+    'dramatic': {'name':'K\u1ecbch t\u00ednh', 'speed':0.88, 'pause':0.55, 'chunk_chars':420, 'sentences_per_chunk':1},
+    'warm': {'name':'K\u1ec3 \u1ea5m \u00e1p', 'speed':0.96, 'pause':0.42, 'chunk_chars':600, 'sentences_per_chunk':3},
     'children': {'name':'Thiếu nhi', 'speed':1.06, 'pause':0.3},
     'news': {'name':'Tin tức', 'speed':1.1, 'pause':0.18},
 }
@@ -144,6 +147,27 @@ def split_text(text, limit=800):
             cuts = sentences or [m.end() for m in re.finditer(r'\s+', text[:end])]
             if cuts: end = cuts[-1]
         parts.append(text[:end]); text = text[end:]
+    return parts
+
+def split_text_for_style(text, style):
+    limit = STYLES[style].get('chunk_chars', 800)
+    if limit >= 800:
+        return split_text(text, limit)
+    parts = []
+    max_sentences = STYLES[style].get('sentences_per_chunk', 99)
+    for paragraph in re.split(r'\n+', text):
+        sentences = re.split(r'(?<=[.!?\u2026])\s+', paragraph.strip())
+        current = ''
+        sentence_count = 0
+        for sentence in filter(None, sentences):
+            if len(sentence) > limit:
+                if current: parts.append(current); current = ''; sentence_count = 0
+                parts.extend(split_text(sentence, limit))
+            elif current and (len(current) + 1 + len(sentence) > limit or sentence_count >= max_sentences):
+                parts.append(current); current = sentence; sentence_count = 1
+            else:
+                current = (current + ' ' + sentence).strip(); sentence_count += 1
+        if current: parts.append(current)
     return parts
 
 def join_wavs(paths, output, pause=0):
@@ -283,7 +307,8 @@ def generate(task_id, voice_id, text, style='natural', audio_name=''):
     global TTS
     try:
         with LOCK:
-            TASKS[task_id] = {'status': 'running', 'progress':0, 'done':0, 'total':len(split_text(text)), 'message': 'Đang nạp mô hình / tạo âm thanh. Lần đầu cần tải model.'}
+            parts = split_text_for_style(text, style)
+            TASKS[task_id] = {'status': 'running', 'progress':0, 'done':0, 'total':len(parts), 'message': 'Đang nạp mô hình / tạo âm thanh. Lần đầu cần tải model.'}
             from vieneu import Vieneu
             if TTS is None:
                 TTS = Vieneu(backend='onnx')
@@ -294,7 +319,6 @@ def generate(task_id, voice_id, text, style='natural', audio_name=''):
             cache.mkdir(parents=True, exist_ok=True)
             (cache / 'text.txt').write_text(text, encoding='utf-8')
             paths = []
-            parts = split_text(text)
             for i, part in enumerate(parts):
                 TASKS[task_id] = {'status':'running','progress':int(95*i/len(parts)), 'done':i, 'total':len(parts), 'message':f'Đang tạo đoạn {i+1}/{len(parts)}. Đoạn đã xong được lưu để chạy tiếp.'}
                 path = cache / f'{i:05d}.wav'
@@ -660,7 +684,7 @@ class Handler(BaseHTTPRequestHandler):
                 if not 1 <= len(text) <= 200000: raise ValueError('Nhập từ 1 đến 200.000 ký tự.')
                 if not audio_name: raise ValueError('Dat ten cho file am thanh truoc khi tao.')
                 if any(t['status'] in ['queued','running'] for t in TASKS.values()): raise ValueError('Đang tạo giọng, vui lòng chờ tác vụ hiện tại.')
-                tid = uuid.uuid4().hex; TASKS[tid] = {'status':'queued','progress':0,'done':0,'total':len(split_text(text))}
+                tid = uuid.uuid4().hex; TASKS[tid] = {'status':'queued','progress':0,'done':0,'total':len(split_text_for_style(text,style))}
                 threading.Thread(target=generate,args=(tid,d['voice'],text,style,audio_name),daemon=True).start()
                 return self.reply({'id':tid},202)
             if path == '/api/stories':
